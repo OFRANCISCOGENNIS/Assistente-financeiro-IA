@@ -1006,6 +1006,48 @@
         <div class="sim-out" id="vOut" style="margin-top:14px"></div>
       </div></div>
 
+      <div class="grid" style="margin-top:16px"><div class="card">
+        <h2>Simulador de fatura do cartão</h2>
+        <p class="hint">Quanto custa pagar só parte da fatura: um mês de rotativo e o resto parcelado. Taxas iniciais: médias do Banco Central em out/2026 — troque pelas da sua fatura</p>
+        <div style="display:flex; gap:12px; flex-wrap:wrap">
+          <div class="field" style="flex:1; min-width:150px"><label for="cVal">Valor da fatura</label>
+            <input class="plan-in" id="cVal" type="text" inputmode="decimal" value="R$ 2.000"></div>
+          <div class="field" style="flex:1; min-width:150px"><label for="cPaid">Quanto vai pagar agora</label>
+            <input class="plan-in" id="cPaid" type="text" inputmode="decimal" value="R$ 1.000"></div>
+          <div class="field" style="flex:1; min-width:150px"><label for="cN">Parcelas depois (0 = nenhuma)</label>
+            <input class="plan-in" id="cN" type="number" min="0" max="60" value="12"></div>
+        </div>
+        <div style="display:flex; gap:12px; flex-wrap:wrap">
+          <div class="field" style="flex:1; min-width:150px"><label for="cRot">Juros do rotativo (% a.m.)</label>
+            <input class="plan-in" id="cRot" type="text" inputmode="decimal" value="15,19"></div>
+          <div class="field" style="flex:1; min-width:150px"><label for="cParc">Juros do parcelado (% a.m.)</label>
+            <input class="plan-in" id="cParc" type="text" inputmode="decimal" value="9,42"></div>
+        </div>
+        <div class="sim-out" id="cOut" style="margin-top:14px" aria-live="polite"></div>
+      </div></div>
+
+      <div class="grid" style="margin-top:16px"><div class="card">
+        <h2>Vale a pena trocar a dívida?</h2>
+        <p class="hint">Compara continuar na dívida atual × pegar um empréstimo mais barato para quitá-la. Taxas iniciais: fatura parcelada e crédito pessoal, médias do Banco Central em out/2026 — troque pelas suas</p>
+        <div style="display:flex; gap:12px; flex-wrap:wrap">
+          <div class="field" style="flex:1; min-width:150px"><label for="tVal">Saldo para quitar hoje</label>
+            <input class="plan-in" id="tVal" type="text" inputmode="decimal" value="R$ 5.000"></div>
+          <div class="field" style="flex:1; min-width:150px"><label for="tRate">Juros atuais (% a.m.)</label>
+            <input class="plan-in" id="tRate" type="text" inputmode="decimal" value="9,42"></div>
+          <div class="field" style="flex:1; min-width:150px"><label for="tN">Parcelas que faltam</label>
+            <input class="plan-in" id="tN" type="number" min="1" max="120" value="12"></div>
+        </div>
+        <div style="display:flex; gap:12px; flex-wrap:wrap">
+          <div class="field" style="flex:1; min-width:150px"><label for="tRate2">Juros do novo (% a.m.)</label>
+            <input class="plan-in" id="tRate2" type="text" inputmode="decimal" value="6,54"></div>
+          <div class="field" style="flex:1; min-width:150px"><label for="tN2">Parcelas do novo</label>
+            <input class="plan-in" id="tN2" type="number" min="1" max="120" value="12"></div>
+          <div class="field" style="flex:1; min-width:150px"><label for="tFee">Tarifas e seguro do novo</label>
+            <input class="plan-in" id="tFee" type="text" inputmode="decimal" value="R$ 0"></div>
+        </div>
+        <div class="sim-out" id="tOut" style="margin-top:14px" aria-live="polite"></div>
+      </div></div>
+
       <div id="projBody" style="margin-top:16px"></div>
     </section>
 
@@ -2977,6 +3019,26 @@
   }
   const importSheet = $("#importSheet");
   let importAcct = "";
+  // Reconhece o que já foi importado nesta conta. Conta as repetições: duas compras iguais
+  // no mesmo dia continuam sendo duas, e reimportar o mesmo extrato não lança nada de novo.
+  const impKey = r => [r.date, r.type, Math.round(r.amount * 100), norm(r.desc || "").replace(/\s+/g, " ").trim()].join("|");
+  const impKeyOld = r => [r.date, r.type, Math.round(r.amount * 100), r.category].join("|");
+  const impAccount = () => importAcct || (store.d.accounts[0] && store.d.accounts[0].name) || "";
+  function newImportRows() {
+    const acct = impAccount(), seen = {}, old = {};
+    store.d.tx.forEach(t => {
+      if ((t.account || "") !== acct || (t.type !== "in" && t.type !== "out")) return;
+      // sem descrição: importado antes desta versão, compara pela categoria
+      if (t.imp || t.desc) { const k = t.imp || impKey(t); seen[k] = (seen[k] || 0) + 1; }
+      else { const k = impKeyOld(t); old[k] = (old[k] || 0) + 1; }
+    });
+    return impRows.filter(r => {
+      const k = impKey(r), o = impKeyOld(r);
+      if (seen[k] > 0) { seen[k]--; return false; }
+      if (old[o] > 0) { old[o]--; return false; }
+      return true;
+    });
+  }
   function openImport() {
     impRows = []; $("#importFile").value = ""; $("#importPreview").innerHTML = "";
     $("#btnImportConfirm").hidden = true; $("#importAcctWrap").hidden = true;
@@ -2984,9 +3046,25 @@
     if (accts.length) {
       importAcct = accts[0];
       $("#importAccts").innerHTML = accts.map(a => `<button class="chip" data-a="${encodeURIComponent(a)}" aria-pressed="${a === importAcct}">${esc(a)}</button>`).join("");
-      $$("#importAccts .chip").forEach(ch => ch.addEventListener("click", () => { importAcct = decodeURIComponent(ch.dataset.a); $$("#importAccts .chip").forEach(x => x.setAttribute("aria-pressed", String(decodeURIComponent(x.dataset.a) === importAcct))); }));
+      $$("#importAccts .chip").forEach(ch => ch.addEventListener("click", () => { importAcct = decodeURIComponent(ch.dataset.a); $$("#importAccts .chip").forEach(x => x.setAttribute("aria-pressed", String(decodeURIComponent(x.dataset.a) === importAcct))); renderImportPreview(); }));
     } else importAcct = "";
     importSheet.classList.add("open");
+  }
+  function renderImportPreview() {
+    if (!impRows.length) return;
+    const prev = $("#importPreview"), rows = newImportRows(), skipped = impRows.length - rows.length;
+    const nIn = rows.filter(r => r.type === "in").length, nOut = rows.length - nIn;
+    const show = rows.slice(0, 8);
+    prev.innerHTML = `<p class="hint" style="margin:10px 0 6px"><b>${rows.length}</b> lançamento(s): ${nIn} receita(s), ${nOut} despesa(s).${skipped ? ` ${skipped} já importado(s) nesta conta, não será(ão) repetido(s).` : ""} Prévia:</p>
+      <div class="row-list mini-list">${show.map(r => `<div class="row-item">
+        <span class="cat-dot" style="background:${r.type === "in" ? "var(--good)" : "var(--s1)"}"></span>
+        <div class="grow"><div class="t">${esc(r.desc || r.category)}</div><div class="d">${r.desc ? esc(r.category) + " · " : ""}${fmtDate(r.date)}</div></div>
+        <span class="num ${r.type === "in" ? "tx-in" : "tx-out"}">${r.type === "in" ? "+" : "−"}${brl(r.amount)}</span></div>`).join("")}
+        ${rows.length > 8 ? `<p class="hint" style="margin-top:6px">…e mais ${rows.length - 8}.</p>` : ""}</div>`;
+    $("#importAcctWrap").hidden = !store.d.accounts.length;
+    $("#btnImportConfirm").hidden = !rows.length;
+    $("#btnImportConfirm").textContent = `Importar ${rows.length} lançamento(s)`;
+    if (!rows.length) prev.innerHTML = `<div class="alert warn" style="margin-top:10px"><span class="ic">ℹ️</span><div>Todos os ${skipped} lançamento(s) deste arquivo já estão nesta conta. Nada a importar.</div></div>`;
   }
   $("#btnImportCancel").addEventListener("click", () => importSheet.classList.remove("open"));
   importSheet.addEventListener("click", e => { if (e.target === importSheet) importSheet.classList.remove("open"); });
@@ -2999,29 +3077,20 @@
       impRows = isOFX ? parseOFXText(text) : parseCSVText(text);
       const prev = $("#importPreview");
       if (!impRows.length) { prev.innerHTML = `<div class="alert warn" style="margin-top:10px"><span class="ic">⚠️</span><div>Não consegui ler lançamentos. Confira se o arquivo tem colunas de data e valor.</div></div>`; $("#btnImportConfirm").hidden = true; $("#importAcctWrap").hidden = true; return; }
-      const nIn = impRows.filter(r => r.type === "in").length, nOut = impRows.length - nIn;
-      const show = impRows.slice(0, 8);
-      prev.innerHTML = `<p class="hint" style="margin:10px 0 6px"><b>${impRows.length}</b> lançamento(s): ${nIn} receita(s), ${nOut} despesa(s). Prévia:</p>
-        <div class="row-list mini-list">${show.map(r => `<div class="row-item">
-          <span class="cat-dot" style="background:${r.type === "in" ? "var(--good)" : "var(--s1)"}"></span>
-          <div class="grow"><div class="t">${esc(r.category)}</div><div class="d">${fmtDate(r.date)}</div></div>
-          <span class="num ${r.type === "in" ? "tx-in" : "tx-out"}">${r.type === "in" ? "+" : "−"}${brl(r.amount)}</span></div>`).join("")}
-          ${impRows.length > 8 ? `<p class="hint" style="margin-top:6px">…e mais ${impRows.length - 8}.</p>` : ""}</div>`;
-      $("#importAcctWrap").hidden = !store.d.accounts.length;
-      $("#btnImportConfirm").hidden = false;
-      $("#btnImportConfirm").textContent = `Importar ${impRows.length} lançamento(s)`;
+      renderImportPreview();
     };
     rd.readAsText(f);
   });
   $("#btnImportConfirm").addEventListener("click", () => {
-    if (!impRows.length) return;
-    const acct = importAcct || (store.d.accounts[0] && store.d.accounts[0].name) || "";
+    const rows = newImportRows();
+    if (!rows.length) return;
+    const acct = impAccount();
     let net = 0;
-    impRows.forEach(r => { store.d.tx.push({ id: uid(), type: r.type, amount: r.amount, category: r.category, account: acct, date: r.date }); net += r.type === "in" ? r.amount : -r.amount; });
+    rows.forEach(r => { store.d.tx.push({ id: uid(), type: r.type, amount: r.amount, category: r.category, account: acct, date: r.date, desc: r.desc || "", imp: impKey(r) }); net += r.type === "in" ? r.amount : -r.amount; });
     const ac = store.d.accounts.find(a => a.name === acct); if (ac) ac.balance += net;
     store.save(); importSheet.classList.remove("open");
     applyMode();
-    showToast(`${impRows.length} lançamento(s) importado(s)`);
+    showToast(`${rows.length} lançamento(s) importado(s)`);
     impRows = [];
   });
   $("#btnImportSample").addEventListener("click", () => {
@@ -3870,8 +3939,69 @@
       ? `O desconto à vista supera o ganho de segurar o dinheiro. Se cabe no seu caixa, pague à vista.`
       : `Sem juros, parcelar e manter o dinheiro rendendo compensa mais que o desconto — <b>desde que</b> você realmente invista e não gaste as parcelas.`}`;
   }
-  $$(".plan-in").forEach(inp => inp.addEventListener("input", () => { planFin(); planFire(); planVista(); }));
-  planFin(); planFire(); planVista();
+  /* Fatura paga em parte: 30 dias de rotativo e depois parcelamento (Price).
+     Teto legal: juros somados não passam do valor financiado (Lei 14.690/2023, art. 28).
+     IOF de crédito PF: 0,38% + 0,0082% ao dia, até 365 dias; fica fora do teto. */
+  const IOF_FIXO = 0.0038, IOF_DIA = 0.000082;
+  const parcelaPrice = (P, i, n) => i > 0 ? P * i / (1 - Math.pow(1 + i, -n)) : P / n;
+  function iofParcelado(P, i, n) {
+    const pmt = parcelaPrice(P, i, n);
+    let saldo = P, iof = P * IOF_FIXO;
+    for (let k = 1; k <= n; k++) {
+      const amort = pmt - saldo * i;
+      iof += amort * IOF_DIA * Math.min(30 * k, 365);
+      saldo -= amort;
+    }
+    return iof;
+  }
+  function calcFatura(fatura, pago, iRot, iParc, n) {
+    const divida = Math.max(0, fatura - pago);
+    if (!divida) return { divida: 0, proxima: 0, parcela: 0, juros: 0, iof: 0, total: 0, teto: false };
+    const jurosRot = Math.min(divida * iRot, divida);
+    const iofRot = divida * (IOF_FIXO + IOF_DIA * 30);
+    const proxima = divida + jurosRot + iofRot;
+    if (!n) return { divida, proxima, parcela: 0, juros: jurosRot, iof: iofRot, total: proxima, teto: divida * iRot >= divida };
+    const iofParc = iofParcelado(proxima, iParc, n);
+    const financiado = proxima + iofParc;
+    const jurosParc = parcelaPrice(financiado, iParc, n) * n - financiado, limite = divida - jurosRot;
+    const total = financiado + Math.min(jurosParc, limite);
+    return { divida, proxima, parcela: total / n, juros: jurosRot + Math.min(jurosParc, limite), iof: iofRot + iofParc, total, teto: jurosParc > limite };
+  }
+  function planFatura() {
+    if (!$("#cVal")) return;
+    const n = Math.min(60, Math.max(0, parseInt($("#cN").value, 10) || 0));
+    const r = calcFatura(parseNum($("#cVal").value), parseNum($("#cPaid").value), parseRate($("#cRot").value) / 100, parseRate($("#cParc").value) / 100, n);
+    if (!r.divida) { $("#cOut").innerHTML = `Pagando a fatura inteira você não paga <b>nenhum juro</b>. É a melhor opção.`; return; }
+    $("#cOut").innerHTML = `Ficam <b class="num money">${brl(r.divida)}</b> no rotativo. Em 30 dias viram <b class="num money">${brl(r.proxima)}</b>${n ? `; parcelando, são ${n}× de <b class="num money">${brl(r.parcela)}</b>` : ""}.<span class="fig" style="display:block; font-size:23px; font-weight:750; margin:5px 0">${brl(r.total)}</span>para quitar — <b class="num money">${brl(r.juros)}</b> de juros e <b class="num money">${brl(r.iof)}</b> de IOF (${Math.round((r.total / r.divida - 1) * 100)}% a mais). ${r.teto ? "⚖️ Teto legal atingido: os juros não podem passar do valor original da dívida. " : ""}Estimativa sem multa, mora, seguro ou tarifa. Pagar menos que o mínimo da fatura conta como atraso.`;
+  }
+  /* Troca de dívida: o empréstimo novo quita o saldo e embute IOF, tarifas e seguro.
+     CET mensal = taxa que iguala o saldo quitado às parcelas do novo. */
+  function calcTroca(saldo, i1, n1, i2, n2, taxas) {
+    const p1 = parcelaPrice(saldo, i1, n1), t1 = p1 * n1;
+    const base = saldo + taxas, iof = iofParcelado(base, i2, n2);
+    const p2 = parcelaPrice(base + iof, i2, n2), t2 = p2 * n2;
+    let lo = 0, hi = 1;
+    while (parcelaPrice(saldo, hi, n2) < p2 && hi < 1e6) hi *= 2;
+    for (let k = 0; k < 80; k++) { const m = (lo + hi) / 2; if (parcelaPrice(saldo, m, n2) < p2) lo = m; else hi = m; }
+    return { p1, t1, p2, t2, iof, cet: hi, economia: t1 - t2 };
+  }
+  function planTroca() {
+    if (!$("#tVal")) return;
+    const prazo = id => Math.min(120, Math.max(1, parseInt($(id).value, 10) || 1));
+    const taxa = id => Math.max(0, parseRate($(id).value)) / 100;
+    const saldo = Math.max(0, parseNum($("#tVal").value)), n1 = prazo("#tN"), n2 = prazo("#tN2");
+    if (!saldo) { $("#tOut").innerHTML = "Informe o saldo para quitar a dívida hoje."; return; }
+    const r = calcTroca(saldo, taxa("#tRate"), n1, taxa("#tRate2"), n2, Math.max(0, parseNum($("#tFee").value)));
+    const compensa = r.economia > 0.005, pesaMais = r.p2 > r.p1 + 0.005;
+    const pct = x => (x * 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const dica = compensa
+      ? (pesaMais ? "Você paga menos no total, mas a parcela fica maior: só troque se ela couber no mês." : "A parcela não aumenta e o total cai: a troca compensa.")
+      : (r.p2 < r.p1 - 0.005 ? "⚠️ A parcela cai, mas você paga mais no total. Tente um prazo menor ou uma taxa melhor." : "Não compensa: fique na dívida atual ou negocie uma taxa melhor.");
+    $("#tOut").innerHTML = `Hoje: ${n1}× de <b class="num money">${brl(r.p1)}</b>, total de <b class="num money">${brl(r.t1)}</b>.<br>Trocando: ${n2}× de <b class="num money">${brl(r.p2)}</b>, total de <b class="num money">${brl(r.t2)}</b>.<span class="fig" style="display:block; font-size:23px; font-weight:750; margin:5px 0">${brl(Math.abs(r.economia))}</span>${compensa ? "de economia" : "a mais"} no total. ${dica} O custo efetivo (CET) do novo é ${pct(r.cet)}% ao mês, já com ${brl(r.iof)} de IOF. Use o empréstimo só para quitar a dívida e confirme o CET com o banco.`;
+  }
+  const planAll = () => { planFin(); planFire(); planVista(); planFatura(); planTroca(); };
+  $$(".plan-in").forEach(inp => inp.addEventListener("input", planAll));
+  planAll();
 
   /* ---------- Projeção de 12 meses (fluxo de caixa) ---------- */
   function renderProj() {
