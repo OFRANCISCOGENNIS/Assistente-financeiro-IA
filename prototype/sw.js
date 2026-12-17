@@ -1,5 +1,5 @@
 /* Service worker — Assistente Financeiro IA (PWA offline) */
-const CACHE = "afia-v1";
+const CACHE = "afia-v2";
 const ASSETS = [
   ".",
   "index.html",
@@ -9,7 +9,7 @@ const ASSETS = [
 ];
 
 self.addEventListener("install", e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS.map(a => new Request(a, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", e => {
@@ -19,6 +19,13 @@ self.addEventListener("activate", e => {
   );
 });
 
+/* Guarda uma cópia no cache. O clone é feito na hora, antes de o navegador
+   consumir a resposta, e o waitUntil mantém o worker vivo até gravar. */
+function guardar(e, chave, res) {
+  const copia = res.clone();
+  e.waitUntil(caches.open(CACHE).then(c => c.put(chave, copia)).catch(() => {}));
+}
+
 /* Navegações: rede primeiro, cai para o cache quando offline.
    Demais recursos: cache primeiro, atualiza em segundo plano. */
 self.addEventListener("fetch", e => {
@@ -26,8 +33,8 @@ self.addEventListener("fetch", e => {
   if (req.method !== "GET") return;
   if (req.mode === "navigate") {
     e.respondWith(
-      fetch(req).then(res => {
-        caches.open(CACHE).then(c => c.put("index.html", res.clone()));
+      fetch(req, { cache: "no-cache" }).then(res => { // revalida: não aceita cópia velha do cache HTTP
+        if (res.ok && res.type === "basic") guardar(e, "index.html", res);
         return res;
       }).catch(() => caches.match("index.html").then(r => r || caches.match(".")))
     );
@@ -37,9 +44,10 @@ self.addEventListener("fetch", e => {
     caches.match(req).then(cached => {
       const net = fetch(req).then(res => {
         if (res && res.status === 200 && res.type === "basic")
-          caches.open(CACHE).then(c => c.put(req, res.clone()));
+          guardar(e, req, res);
         return res;
-      }).catch(() => cached);
+      }).catch(() => cached || Response.error());
+      e.waitUntil(net);
       return cached || net;
     })
   );
